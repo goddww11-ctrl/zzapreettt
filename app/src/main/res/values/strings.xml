@@ -1,0 +1,70 @@
+<resources>
+    <string name="app_name">Zapret</string>
+    <string name="engine_version">v1.10.4 Android Engine</string>
+
+    <!-- Navigation -->
+    <string name="nav_tunnel">Туннель</string>
+    <string name="nav_strategies">Стратегии</string>
+    <string name="nav_lists">Списки</string>
+    <string name="nav_diagnostics">Диагностика</string>
+
+    <!-- Tunnel Screen -->
+    <string name="status_connected">Обход DPI активен</string>
+    <string name="status_connecting">Запуск туннеля…</string>
+    <string name="status_disconnected">Защита отключена</string>
+    <string name="action_connect">Запустить Zapret</string>
+    <string name="action_disconnect">Остановить туннель</string>
+    <string name="active_strategy_label">Активная стратегия</string>
+    <string name="change_strategy">Сменить</string>
+    <string name="quick_controls_title">Параметры фильтрации (service.bat)</string>
+    <string name="game_filter_title">Game Filter</string>
+    <string name="game_filter_subtitle">Исключать игровые UDP порты (1024–65535) и выбранные игры</string>
+    <string name="ipset_mode_title">Режим IPSet</string>
+    <string name="quic_desync_title">QUIC / UDP Desync</string>
+    <string name="quic_desync_subtitle">Маскировка UDP/443 для YouTube и Discord Voice</string>
+    <string name="metric_rx">Принято</string>
+    <string name="metric_tx">Передано</string>
+    <string name="metric_desynced">Десинхронизировано</string>
+    <string name="metric_uptime">Время работы</string>
+    <string name="recent_sni_title">Перехваченные SNI / Хосты</string>
+    <string name="recent_sni_empty">Подключите туннель и откройте Discord или YouTube для отслеживания доменов</string>
+
+    <!-- Strategies Screen -->
+    <string name="strategies_title">Стратегии DPI-обхода</string>
+    <string name="strategies_subtitle">Пресеты winws из релиза Flowseal 1.10.4, адаптированные для Android VpnService</string>
+    <string name="add_custom_strategy">Новая стратегия</string>
+    <string name="strategy_recommended">Рекомендуемая 1.10.4</string>
+    <string name="strategy_custom_badge">Пользовательская</string>
+    <string name="strategy_active_badge">Активна</string>
+    <string name="action_apply">Применить</string>
+    <string name="action_edit">Настроить</string>
+    <string name="action_delete">Удалить</string>
+
+    <!-- Lists & Filter Screen -->
+    <string name="lists_title">Списки и фильтрация</string>
+    <string name="tab_domains">Домены</string>
+    <string name="tab_ipset">IPSet</string>
+    <string name="tab_apps">Игры / Приложения</string>
+    <string name="add_rule_hint">Добавить домен или подсеть CIDR</string>
+    <string name="action_add">Добавить</string>
+    <string name="reset_defaults">Сбросить к 1.10.4</string>
+    <string name="search_hint">Поиск доменов, IP или приложений…</string>
+
+    <!-- Diagnostics Screen -->
+    <string name="diagnostics_title">Диагностика сети</string>
+    <string name="diagnostics_subtitle">Проверка доступности Discord, YouTube, Cloudflare ECH и DNS</string>
+    <string name="run_diagnostics">Запустить проверку</string>
+    <string name="auto_benchmark">Автоподбор стратегии</string>
+    <string name="logs_title">Журнал событий (winws log)</string>
+    <string name="action_clear">Очистить</string>
+    <string name="action_copy">Копировать</string>
+
+    <!-- Settings Dialog -->
+    <string name="settings_title">Настройки ядра</string>
+    <string name="dns_server_label">DNS-сервер туннеля</string>
+    <string name="block_quic_label">Блокировать QUIC (принудительный TCP/TLS)</string>
+    <string name="block_quic_subtitle">Ускоряет YouTube на некоторых сетях за счёт перехода с UDP/443 на TLS</string>
+    <string name="vpn_notification_channel">Туннель Zapret DPI</string>
+    <string name="vpn_notification_title">Zapret активен</string>
+    <string name="vpn_notification_stop">Остановить</string>
+</resources>

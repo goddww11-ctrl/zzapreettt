@@ -1,0 +1,6 @@
+{
+  "name": "Zapret",
+  "description": "Android DPI bypass and packet desynchronization tunnel inspired by Flowseal/zapret-discord-youtube v1.10.4 with preset strategies, domain and IPSet filters, Game Filter, and live network diagnostics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
