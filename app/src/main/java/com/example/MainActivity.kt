@@ -195,7 +195,7 @@ fun ZapretAppShell(viewModel: ZapretViewModel) {
                 color = MaterialTheme.colorScheme.primaryContainer,
               ) {
                 Text(
-                  text = "1.10.4",
+                  text = "2.0.0",
                   style = MaterialTheme.typography.labelSmall,
                   fontFamily = JetBrainsMonoFamily,
                   color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -283,6 +283,7 @@ fun ZapretAppShell(viewModel: ZapretViewModel) {
               onNavigateToStrategies = { navigateToTab(ZapretRoutes.STRATEGIES) },
               onSetIpsetMode = viewModel::setIpsetMode,
               onToggleGameFilter = viewModel::setGameFilterEnabled,
+              onToggleYoutubeWs = viewModel::setYoutubeWsMode,
               onToggleQuicDesync = viewModel::setQuicDesyncEnabled,
             )
           }
@@ -328,6 +329,7 @@ fun ZapretAppShell(viewModel: ZapretViewModel) {
     SettingsDialog(
       uiState = uiState,
       onSelectDns = viewModel::setDnsProvider,
+      onToggleDoh = viewModel::setDohEnabled,
       onToggleBlockQuic = viewModel::setBlockQuicUdp,
       onToggleTheme = viewModel::toggleTheme,
       onDismiss = { showSettings = false },

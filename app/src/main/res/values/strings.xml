@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Zapret</string>
-    <string name="engine_version">v1.10.4 Android Engine</string>
+    <string name="engine_version">v2.0.0 zapret2 Engine</string>
 
     <!-- Navigation -->
     <string name="nav_tunnel">Туннель</string>
@@ -12,16 +12,18 @@
     <string name="status_connected">Обход DPI активен</string>
     <string name="status_connecting">Запуск туннеля…</string>
     <string name="status_disconnected">Защита отключена</string>
-    <string name="action_connect">Запустить Zapret</string>
+    <string name="action_connect">Запустить Zapret 2</string>
     <string name="action_disconnect">Остановить туннель</string>
-    <string name="active_strategy_label">Активная стратегия</string>
+    <string name="active_strategy_label">Активная стратегия (winws2)</string>
     <string name="change_strategy">Сменить</string>
-    <string name="quick_controls_title">Параметры фильтрации (service.bat)</string>
+    <string name="quick_controls_title">Параметры фильтрации (service.bat 2.0)</string>
     <string name="game_filter_title">Game Filter</string>
     <string name="game_filter_subtitle">Исключать игровые UDP порты (1024–65535) и выбранные игры</string>
+    <string name="youtube_ws_title">YouTube WS Mode (wssize)</string>
+    <string name="youtube_ws_subtitle">Стабилизация потока googlevideo за счёт оптимизации TCP-окна</string>
     <string name="ipset_mode_title">Режим IPSet</string>
-    <string name="quic_desync_title">QUIC / UDP Desync</string>
-    <string name="quic_desync_subtitle">Маскировка UDP/443 для YouTube и Discord Voice</string>
+    <string name="quic_desync_title">QUIC / UDP TTL Desync</string>
+    <string name="quic_desync_subtitle">Фейк-пакеты с TTL-фулингом для YouTube QUIC и Discord Voice</string>
     <string name="metric_rx">Принято</string>
     <string name="metric_tx">Передано</string>
     <string name="metric_desynced">Десинхронизировано</string>
@@ -30,10 +32,10 @@
     <string name="recent_sni_empty">Подключите туннель и откройте Discord или YouTube для отслеживания доменов</string>
 
     <!-- Strategies Screen -->
-    <string name="strategies_title">Стратегии DPI-обхода</string>
-    <string name="strategies_subtitle">Пресеты winws из релиза Flowseal 1.10.4, адаптированные для Android VpnService</string>
+    <string name="strategies_title">Стратегии zapret2 (2.0.0)</string>
+    <string name="strategies_subtitle">Пресеты winws2 из релиза Flowseal 2.0.0, адаптированные для Android VpnService</string>
     <string name="add_custom_strategy">Новая стратегия</string>
-    <string name="strategy_recommended">Рекомендуемая 1.10.4</string>
+    <string name="strategy_recommended">Рекомендуемая 2.0.0</string>
     <string name="strategy_custom_badge">Пользовательская</string>
     <string name="strategy_active_badge">Активна</string>
     <string name="action_apply">Применить</string>
@@ -47,24 +49,26 @@
     <string name="tab_apps">Игры / Приложения</string>
     <string name="add_rule_hint">Добавить домен или подсеть CIDR</string>
     <string name="action_add">Добавить</string>
-    <string name="reset_defaults">Сбросить к 1.10.4</string>
+    <string name="reset_defaults">Сбросить к 2.0.0</string>
     <string name="search_hint">Поиск доменов, IP или приложений…</string>
 
     <!-- Diagnostics Screen -->
     <string name="diagnostics_title">Диагностика сети</string>
-    <string name="diagnostics_subtitle">Проверка доступности Discord, YouTube, Cloudflare ECH и DNS</string>
+    <string name="diagnostics_subtitle">Проверка доступности Discord, YouTube, Cloudflare ECH и DNS через туннель</string>
     <string name="run_diagnostics">Запустить проверку</string>
     <string name="auto_benchmark">Автоподбор стратегии</string>
-    <string name="logs_title">Журнал событий (winws log)</string>
+    <string name="logs_title">Журнал событий (winws2 log)</string>
     <string name="action_clear">Очистить</string>
     <string name="action_copy">Копировать</string>
 
     <!-- Settings Dialog -->
-    <string name="settings_title">Настройки ядра</string>
+    <string name="settings_title">Настройки ядра zapret2</string>
     <string name="dns_server_label">DNS-сервер туннеля</string>
+    <string name="doh_label">DNS over HTTPS (DoH)</string>
+    <string name="doh_subtitle">Шифрует DNS-запросы внутри туннеля для защиты от подмены IP провайдером</string>
     <string name="block_quic_label">Блокировать QUIC (принудительный TCP/TLS)</string>
     <string name="block_quic_subtitle">Ускоряет YouTube на некоторых сетях за счёт перехода с UDP/443 на TLS</string>
-    <string name="vpn_notification_channel">Туннель Zapret DPI</string>
-    <string name="vpn_notification_title">Zapret активен</string>
+    <string name="vpn_notification_channel">Туннель Zapret 2 DPI</string>
+    <string name="vpn_notification_title">Zapret 2 активен</string>
     <string name="vpn_notification_stop">Остановить</string>
 </resources>

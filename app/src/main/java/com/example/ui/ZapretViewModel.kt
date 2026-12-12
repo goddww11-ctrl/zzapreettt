@@ -25,7 +25,6 @@ import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -131,7 +130,7 @@ class ZapretViewModel(application: Application) : AndroidViewModel(application) 
       TunnelRuntimeState.log(
         LogLevel.INFO,
         "INIT",
-        "Ядро Zapret v1.10.4 готово. Выберите стратегию и запустите туннель.",
+        "Ядро zapret2 v2.0.0 готово. Включены YouTube WS Mode и DoH.",
       )
     }
   }
@@ -173,6 +172,7 @@ class ZapretViewModel(application: Application) : AndroidViewModel(application) 
     tlsRecordSplit: Boolean,
     tlsRecordSplitChunks: Int,
     quicRepeats: Int,
+    fakeTtl: Int,
     splitDelayMs: Int,
     useOob: Boolean,
     httpHostCase: Boolean,
@@ -182,19 +182,18 @@ class ZapretViewModel(application: Application) : AndroidViewModel(application) 
       val id = existingId ?: "custom_${UUID.randomUUID().toString().take(8)}"
       val isCustom = existingId == null || uiState.value.strategies.firstOrNull { it.id == existingId }?.isCustom == true
       val flags = buildString {
-        append("--filter-tcp=80,443 --dpi-desync=${desyncMethod.cliName}")
-        append(" --dpi-desync-split-pos=$splitPos")
+        append("winws2 --lua-desync=${desyncMethod.cliName}:pos=$splitPos")
         if (tlsRecordSplit) append(",sniext($tlsRecordSplitChunks)")
-        if (useOob) append(" --dpi-desync-oob")
+        if (useOob) append(" --oob")
         if (httpHostCase) append(" --dpi-desync-hostcase")
-        append(" --filter-udp=443 --dpi-desync=fake --dpi-desync-repeats=$quicRepeats")
+        append(" --filter-udp=443 --lua-desync=fake:ttl=$fakeTtl:repeats=$quicRepeats")
       }
       val existing = existingId?.let { repository.getStrategyById(it) }
       val entity =
         StrategyEntity(
           id = id,
           name = name.ifBlank { "Custom Strategy" },
-          subtitle = subtitle.ifBlank { "Пользовательская конфигурация DPI-десинхронизации" },
+          subtitle = subtitle.ifBlank { "Пользовательская конфигурация zapret2" },
           isRecommended = existing?.isRecommended ?: false,
           isCustom = isCustom,
           desyncMethod = desyncMethod,
@@ -202,6 +201,7 @@ class ZapretViewModel(application: Application) : AndroidViewModel(application) 
           tlsRecordSplit = tlsRecordSplit,
           tlsRecordSplitChunks = tlsRecordSplitChunks,
           quicRepeats = quicRepeats,
+          fakeTtl = fakeTtl,
           splitDelayMs = splitDelayMs,
           useOob = useOob,
           httpHostCase = httpHostCase,
@@ -236,7 +236,19 @@ class ZapretViewModel(application: Application) : AndroidViewModel(application) 
       TunnelRuntimeState.log(
         LogLevel.INFO,
         "GAMEFILTER",
-        if (enabled) "Game Filter включён (UDP 1024-65535 + исключённые игры)" else "Game Filter отключён",
+        if (enabled) "Game Filter включён" else "Game Filter отключён",
+      )
+      reloadIfConnected()
+    }
+  }
+
+  fun setYoutubeWsMode(enabled: Boolean) {
+    viewModelScope.launch {
+      repository.setYoutubeWsMode(enabled)
+      TunnelRuntimeState.log(
+        LogLevel.INFO,
+        "YT-WS",
+        if (enabled) "YouTube WS Mode (wssize) включён" else "YouTube WS Mode отключён",
       )
       reloadIfConnected()
     }
@@ -245,6 +257,18 @@ class ZapretViewModel(application: Application) : AndroidViewModel(application) 
   fun setQuicDesyncEnabled(enabled: Boolean) {
     viewModelScope.launch {
       repository.setQuicDesyncEnabled(enabled)
+      reloadIfConnected()
+    }
+  }
+
+  fun setDohEnabled(enabled: Boolean) {
+    viewModelScope.launch {
+      repository.setDohEnabled(enabled)
+      TunnelRuntimeState.log(
+        LogLevel.INFO,
+        "DOH",
+        if (enabled) "DNS over HTTPS включён" else "DNS over HTTPS отключён",
+      )
       reloadIfConnected()
     }
   }
@@ -299,7 +323,7 @@ class ZapretViewModel(application: Application) : AndroidViewModel(application) 
   fun resetListsToDefaults() {
     viewModelScope.launch {
       repository.resetListsToDefaults()
-      TunnelRuntimeState.log(LogLevel.INFO, "LISTS", "Списки доменов и IPSet сброшены к v1.10.4")
+      TunnelRuntimeState.log(LogLevel.INFO, "LISTS", "Списки доменов и IPSet сброшены к v2.0.0")
       reloadIfConnected()
     }
   }

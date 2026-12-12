@@ -87,6 +87,7 @@ fun TunnelScreen(
   onNavigateToStrategies: () -> Unit,
   onSetIpsetMode: (IpsetMode) -> Unit,
   onToggleGameFilter: (Boolean) -> Unit,
+  onToggleYoutubeWs: (Boolean) -> Unit,
   onToggleQuicDesync: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -105,7 +106,9 @@ fun TunnelScreen(
       HeroTunnelCard(
         state = telemetry.state,
         uptimeSeconds = telemetry.uptimeSeconds,
-        dnsIp = uiState.settings.dnsProvider.ip,
+        dnsLabel =
+          if (uiState.settings.dohEnabled) "${uiState.settings.dnsProvider.ip} DoH"
+          else uiState.settings.dnsProvider.ip,
         onToggleVpn = onToggleVpn,
         modifier = Modifier.widthIn(max = 640.dp),
       )
@@ -115,7 +118,7 @@ fun TunnelScreen(
     item {
       ActiveStrategyBanner(
         strategyName = uiState.activeStrategy?.name ?: telemetry.activeStrategyName,
-        cliFlags = uiState.activeStrategy?.cliFlagsPreview ?: "--dpi-desync=fake,multisplit",
+        cliFlags = uiState.activeStrategy?.cliFlagsPreview ?: "winws2 --lua-desync=fake,multisplit",
         onClickChange = onNavigateToStrategies,
         modifier = Modifier.widthIn(max = 640.dp),
       )
@@ -133,14 +136,16 @@ fun TunnelScreen(
       )
     }
 
-    // 4. Quick Controls (service.bat analog)
+    // 4. Quick Controls (service.bat 2.0 analog)
     item {
       QuickServiceControlsCard(
         ipsetMode = uiState.settings.ipsetMode,
         gameFilterEnabled = uiState.settings.gameFilterEnabled,
+        youtubeWsMode = uiState.settings.youtubeWsMode,
         quicDesyncEnabled = uiState.settings.quicDesyncEnabled,
         onSetIpsetMode = onSetIpsetMode,
         onToggleGameFilter = onToggleGameFilter,
+        onToggleYoutubeWs = onToggleYoutubeWs,
         onToggleQuicDesync = onToggleQuicDesync,
         modifier = Modifier.widthIn(max = 640.dp),
       )
@@ -211,7 +216,7 @@ fun TunnelScreen(
 private fun HeroTunnelCard(
   state: TunnelState,
   uptimeSeconds: Long,
-  dnsIp: String,
+  dnsLabel: String,
   onToggleVpn: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -315,7 +320,7 @@ private fun HeroTunnelCard(
                 tint = MaterialTheme.colorScheme.secondary,
               )
               Text(
-                text = dnsIp,
+                text = dnsLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurface,
               )
@@ -330,7 +335,7 @@ private fun HeroTunnelCard(
         ) {
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = "Zapret Tunnel",
+              text = "Zapret 2 Tunnel",
               style = MaterialTheme.typography.headlineMedium,
               color = MaterialTheme.colorScheme.onSurface,
             )
@@ -340,7 +345,7 @@ private fun HeroTunnelCard(
                 if (state == TunnelState.CONNECTED) {
                   "Время работы: ${formatDuration(uptimeSeconds)}"
                 } else {
-                  "Локальный DPI-обход для Discord, YouTube и Cloudflare"
+                  "Ядро zapret2 (v2.0.0) для Discord, YouTube и Cloudflare"
                 },
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -573,9 +578,11 @@ private fun MetricTile(
 private fun QuickServiceControlsCard(
   ipsetMode: IpsetMode,
   gameFilterEnabled: Boolean,
+  youtubeWsMode: Boolean,
   quicDesyncEnabled: Boolean,
   onSetIpsetMode: (IpsetMode) -> Unit,
   onToggleGameFilter: (Boolean) -> Unit,
+  onToggleYoutubeWs: (Boolean) -> Unit,
   onToggleQuicDesync: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -619,6 +626,42 @@ private fun QuickServiceControlsCard(
           text = ipsetMode.subtitle,
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+
+      // YouTube WS Mode (new in 2.0.0)
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          modifier = Modifier.weight(1f).padding(end = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Default.Tune,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.secondary,
+          )
+          Column {
+            Text(
+              text = stringResource(R.string.youtube_ws_title),
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+              text = stringResource(R.string.youtube_ws_subtitle),
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+        Switch(
+          checked = youtubeWsMode,
+          onCheckedChange = onToggleYoutubeWs,
+          modifier = Modifier.testTag("youtube_ws_switch"),
         )
       }
 

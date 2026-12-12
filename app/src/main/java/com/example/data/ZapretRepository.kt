@@ -76,6 +76,10 @@ object TunnelRuntimeState {
     _telemetry.update { it.copy(activeFlows = count) }
   }
 
+  fun recordDohQuery() {
+    _telemetry.update { it.copy(dohQueries = it.dohQueries + 1) }
+  }
+
   fun recordDesync(host: String, technique: String, isQuic: Boolean = false) {
     _telemetry.update { current ->
       val hit = SniHit(host = host, technique = technique, timestampMs = System.currentTimeMillis(), desyncApplied = true)
@@ -168,7 +172,11 @@ class ZapretRepository(private val context: Context) {
 
   suspend fun setGameFilterEnabled(enabled: Boolean) = prefs.setGameFilterEnabled(enabled)
 
+  suspend fun setYoutubeWsMode(enabled: Boolean) = prefs.setYoutubeWsMode(enabled)
+
   suspend fun setQuicDesyncEnabled(enabled: Boolean) = prefs.setQuicDesyncEnabled(enabled)
+
+  suspend fun setDohEnabled(enabled: Boolean) = prefs.setDohEnabled(enabled)
 
   suspend fun setBlockQuicUdp(blocked: Boolean) = prefs.setBlockQuicUdp(blocked)
 

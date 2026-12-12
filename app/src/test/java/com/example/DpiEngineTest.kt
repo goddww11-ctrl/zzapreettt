@@ -5,7 +5,9 @@ import com.example.dpi.DpiDesyncEngine
 import com.example.dpi.FilterRuleMatcher
 import com.example.dpi.HttpHostInspector
 import com.example.dpi.TlsSniExtractor
+import com.example.model.FilterRuleEntity
 import com.example.model.IpsetMode
+import com.example.model.ListCategory
 import com.example.vpn.IpPacketUtils
 import java.io.ByteArrayOutputStream
 import org.junit.Assert.assertEquals
@@ -22,32 +24,32 @@ class DpiEngineTest {
       val listLen = hostBytes.size + 3
       write((listLen shr 8) and 0xFF)
       write(listLen and 0xFF)
-      write(0x00) // host_name type
+      write(0x00)
       write((hostBytes.size shr 8) and 0xFF)
       write(hostBytes.size and 0xFF)
       write(hostBytes)
     }.toByteArray()
 
     val extensions = ByteArrayOutputStream().apply {
-      write(0x00); write(0x00) // SNI extension type
+      write(0x00); write(0x00)
       write((sniPayload.size shr 8) and 0xFF)
       write(sniPayload.size and 0xFF)
       write(sniPayload)
     }.toByteArray()
 
     val body = ByteArrayOutputStream().apply {
-      write(0x03); write(0x03) // TLS 1.2
-      write(ByteArray(32) { 0x11 }) // Random
-      write(0x00) // Session ID len = 0
-      write(0x00); write(0x02); write(0x13); write(0x01) // 1 cipher suite
-      write(0x01); write(0x00) // 1 compression method
+      write(0x03); write(0x03)
+      write(ByteArray(32) { 0x11 })
+      write(0x00)
+      write(0x00); write(0x02); write(0x13); write(0x01)
+      write(0x01); write(0x00)
       write((extensions.size shr 8) and 0xFF)
       write(extensions.size and 0xFF)
       write(extensions)
     }.toByteArray()
 
     val handshake = ByteArrayOutputStream().apply {
-      write(0x01) // ClientHello
+      write(0x01)
       write((body.size shr 16) and 0xFF)
       write((body.size shr 8) and 0xFF)
       write(body.size and 0xFF)
@@ -55,8 +57,8 @@ class DpiEngineTest {
     }.toByteArray()
 
     return ByteArrayOutputStream().apply {
-      write(0x16) // TLS Handshake
-      write(0x03); write(0x01) // TLS 1.0 record header
+      write(0x16)
+      write(0x03); write(0x01)
       write((handshake.size shr 8) and 0xFF)
       write(handshake.size and 0xFF)
       write(handshake)
@@ -64,19 +66,22 @@ class DpiEngineTest {
   }
 
   @Test
-  fun `tls sni extraction and record fragmentation splits hostname`() {
+  fun `tls sni extraction and v2 alt14 desync plan`() {
     val clientHello = buildMinimalClientHello("discord.com")
     val sni = TlsSniExtractor.extractSni(clientHello)
     assertNotNull(sni)
     assertEquals("discord.com", sni!!.hostname)
 
-    val alt11 = ZapretDefaults.defaultStrategies().first { it.id == "alt11" }
-    val plan = DpiDesyncEngine.planTlsDesync(clientHello, sni, alt11)
-    assertTrue("Expected multiple TCP segments", plan.segments.size >= 2)
+    val strategies = ZapretDefaults.defaultStrategies()
+    assertTrue(strategies.any { it.id == "alt14" })
+    assertTrue(strategies.any { it.id == "fake_tls_auto_alt4" })
 
-    val fragmented = DpiDesyncEngine.splitIntoMultipleTlsRecords(clientHello, sni, 3)
+    val alt14 = strategies.first { it.id == "alt14" }
+    val plan = DpiDesyncEngine.planTlsDesync(clientHello, sni, alt14)
+    assertTrue("Expected multiple TCP segments", plan.segments.size >= 3)
+
+    val fragmented = DpiDesyncEngine.splitIntoMultipleTlsRecords(clientHello, sni, 4)
     assertTrue(fragmented.size > clientHello.size)
-    // First byte remains TLS handshake record 0x16
     assertEquals(0x16, fragmented[0].toInt() and 0xFF)
   }
 
@@ -89,16 +94,23 @@ class DpiEngineTest {
   }
 
   @Test
-  fun `filter rule matcher honors exclusions and game filter`() {
-    val matcher = FilterRuleMatcher(ZapretDefaults.defaultFilterRules())
+  fun `filter rule matcher honors v2 user lists google video and game filter`() {
+    val rules =
+      ZapretDefaults.defaultFilterRules() +
+        listOf(
+          FilterRuleEntity(category = ListCategory.GENERAL_USER, pattern = "custom-app.io"),
+          FilterRuleEntity(category = ListCategory.EXCLUDE_USER, pattern = "local-bank.ru"),
+        )
+    val matcher = FilterRuleMatcher(rules)
     val cfIp = (162 shl 24) or (159 shl 16) or (135 shl 8) or 1
     val lanIp = (192 shl 24) or (168 shl 16) or (1 shl 8) or 10
 
     assertTrue(matcher.shouldDesync("discord.com", cfIp, 443, IpsetMode.LOADED, true))
-    assertTrue(matcher.shouldDesync("rr1---sn.googlevideo.com", 0x01010101, 443, IpsetMode.LOADED, true))
-    assertFalse(matcher.shouldDesync("sberbank.ru", cfIp, 443, IpsetMode.LOADED, true))
+    assertTrue(matcher.shouldDesync("custom-app.io", 0x01010101, 443, IpsetMode.LOADED, true))
+    assertTrue(matcher.isGoogleVideoHost("rr1---sn.googlevideo.com"))
+    assertFalse(matcher.isGoogleVideoHost("discord.com"))
+    assertFalse(matcher.shouldDesync("local-bank.ru", cfIp, 443, IpsetMode.LOADED, true))
     assertFalse(matcher.shouldDesync("discord.com", lanIp, 443, IpsetMode.LOADED, true))
-    // Game filter skips non-443/80/53 high ports
     assertFalse(matcher.shouldDesync(null, cfIp, 27015, IpsetMode.ANY, gameFilterEnabled = true))
     assertFalse(matcher.shouldDesync("discord.com", cfIp, 443, IpsetMode.NONE, true))
   }

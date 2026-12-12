@@ -73,6 +73,7 @@ fun StrategiesScreen(
     tlsRecordSplit: Boolean,
     tlsRecordSplitChunks: Int,
     quicRepeats: Int,
+    fakeTtl: Int,
     splitDelayMs: Int,
     useOob: Boolean,
     httpHostCase: Boolean,
@@ -145,7 +146,7 @@ fun StrategiesScreen(
         showNewDialog = false
         editingStrategy = null
       },
-      onSave = { name, subtitle, method, splitPos, tlsRec, tlsChunks, quicRep, delayMs, oob, hostCase, hostNoSpace ->
+      onSave = { name, subtitle, method, splitPos, tlsRec, tlsChunks, quicRep, fakeTtl, delayMs, oob, hostCase, hostNoSpace ->
         onSaveStrategy(
           editingStrategy?.id,
           name,
@@ -155,6 +156,7 @@ fun StrategiesScreen(
           tlsRec,
           tlsChunks,
           quicRep,
+          fakeTtl,
           delayMs,
           oob,
           hostCase,
@@ -223,7 +225,7 @@ private fun StrategyCard(
                   tint = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
                 Text(
-                  text = "1.10.4",
+                  text = "2.0.0",
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
@@ -256,7 +258,7 @@ private fun StrategyCard(
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ParamBadge(label = "Метод", value = strategy.desyncMethod.cliName)
         ParamBadge(label = "Split", value = "pos=${strategy.splitPos}")
-        ParamBadge(label = "QUIC", value = "x${strategy.quicRepeats}")
+        ParamBadge(label = "TTL", value = "${strategy.fakeTtl}")
       }
 
       Surface(
@@ -353,6 +355,7 @@ private fun StrategyEditorDialog(
     tlsRec: Boolean,
     tlsChunks: Int,
     quicRepeats: Int,
+    fakeTtl: Int,
     delayMs: Int,
     useOob: Boolean,
     httpHostCase: Boolean,
@@ -360,13 +363,14 @@ private fun StrategyEditorDialog(
   ) -> Unit,
 ) {
   var name by remember { mutableStateOf(initial?.name ?: "general (Custom)") }
-  var subtitle by remember { mutableStateOf(initial?.subtitle ?: "Собственный пресет DPI-десинхронизации") }
+  var subtitle by remember { mutableStateOf(initial?.subtitle ?: "Собственный пресет zapret2") }
   var method by remember { mutableStateOf(initial?.desyncMethod ?: DesyncMethod.FAKE_TLS_SPLIT) }
-  var splitPos by remember { mutableFloatStateOf((initial?.splitPos ?: 2).toFloat()) }
+  var splitPos by remember { mutableFloatStateOf((initial?.splitPos ?: 1).toFloat()) }
   var tlsRec by remember { mutableStateOf(initial?.tlsRecordSplit ?: true) }
-  var tlsChunks by remember { mutableFloatStateOf((initial?.tlsRecordSplitChunks ?: 3).toFloat()) }
+  var tlsChunks by remember { mutableFloatStateOf((initial?.tlsRecordSplitChunks ?: 4).toFloat()) }
   var quicRepeats by remember { mutableFloatStateOf((initial?.quicRepeats ?: 6).toFloat()) }
-  var delayMs by remember { mutableFloatStateOf((initial?.splitDelayMs ?: 2).toFloat()) }
+  var fakeTtl by remember { mutableFloatStateOf((initial?.fakeTtl ?: 4).toFloat()) }
+  var delayMs by remember { mutableFloatStateOf((initial?.splitDelayMs ?: 3).toFloat()) }
   var useOob by remember { mutableStateOf(initial?.useOob ?: false) }
   var httpHostCase by remember { mutableStateOf(initial?.httpHostCase ?: true) }
   var httpHostNoSpace by remember { mutableStateOf(initial?.httpHostNoSpace ?: false) }
@@ -442,6 +446,11 @@ private fun StrategyEditorDialog(
         }
 
         Column {
+          Text("TTL фейк-пакетов (IP_TTL): ${fakeTtl.roundToInt()}", style = MaterialTheme.typography.bodyMedium)
+          Slider(value = fakeTtl, onValueChange = { fakeTtl = it }, valueRange = 2f..10f, steps = 7)
+        }
+
+        Column {
           Text("Задержка между сегментами: ${delayMs.roundToInt()} мс", style = MaterialTheme.typography.bodyMedium)
           Slider(value = delayMs, onValueChange = { delayMs = it }, valueRange = 0f..10f, steps = 9)
         }
@@ -485,6 +494,7 @@ private fun StrategyEditorDialog(
             tlsRec,
             tlsChunks.roundToInt(),
             quicRepeats.roundToInt(),
+            fakeTtl.roundToInt(),
             delayMs.roundToInt(),
             useOob,
             httpHostCase,

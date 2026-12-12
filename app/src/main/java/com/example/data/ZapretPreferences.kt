@@ -23,7 +23,9 @@ class ZapretPreferences(private val context: Context) {
     val SELECTED_STRATEGY_ID = stringPreferencesKey("selected_strategy_id")
     val IPSET_MODE = stringPreferencesKey("ipset_mode")
     val GAME_FILTER_ENABLED = booleanPreferencesKey("game_filter_enabled")
+    val YOUTUBE_WS_MODE = booleanPreferencesKey("youtube_ws_mode")
     val QUIC_DESYNC_ENABLED = booleanPreferencesKey("quic_desync_enabled")
+    val DOH_ENABLED = booleanPreferencesKey("doh_enabled")
     val BLOCK_QUIC_UDP = booleanPreferencesKey("block_quic_udp")
     val DNS_PROVIDER = stringPreferencesKey("dns_provider")
     val EXCLUDED_APPS = stringSetPreferencesKey("excluded_apps")
@@ -37,7 +39,9 @@ class ZapretPreferences(private val context: Context) {
           prefs[Keys.IPSET_MODE]?.let { name -> IpsetMode.entries.firstOrNull { it.name == name } }
             ?: IpsetMode.LOADED,
         gameFilterEnabled = prefs[Keys.GAME_FILTER_ENABLED] ?: true,
+        youtubeWsMode = prefs[Keys.YOUTUBE_WS_MODE] ?: true,
         quicDesyncEnabled = prefs[Keys.QUIC_DESYNC_ENABLED] ?: true,
+        dohEnabled = prefs[Keys.DOH_ENABLED] ?: true,
         blockQuicUdp = prefs[Keys.BLOCK_QUIC_UDP] ?: false,
         dnsProvider =
           prefs[Keys.DNS_PROVIDER]?.let { name -> DnsProvider.entries.firstOrNull { it.name == name } }
@@ -60,8 +64,16 @@ class ZapretPreferences(private val context: Context) {
     context.zapretDataStore.edit { it[Keys.GAME_FILTER_ENABLED] = enabled }
   }
 
+  suspend fun setYoutubeWsMode(enabled: Boolean) {
+    context.zapretDataStore.edit { it[Keys.YOUTUBE_WS_MODE] = enabled }
+  }
+
   suspend fun setQuicDesyncEnabled(enabled: Boolean) {
     context.zapretDataStore.edit { it[Keys.QUIC_DESYNC_ENABLED] = enabled }
+  }
+
+  suspend fun setDohEnabled(enabled: Boolean) {
+    context.zapretDataStore.edit { it[Keys.DOH_ENABLED] = enabled }
   }
 
   suspend fun setBlockQuicUdp(blocked: Boolean) {

@@ -28,13 +28,17 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.channels.DatagramChannel
 import java.nio.channels.SelectionKey
 import java.nio.channels.Selector
 import java.nio.channels.SocketChannel
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import javax.net.SocketFactory
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +49,10 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 class ZapretVpnService : VpnService() {
 
@@ -86,10 +94,40 @@ class ZapretVpnService : VpnService() {
 
   private val ipIdCounter = AtomicInteger(1)
   private val tunWriteChannel = Channel<ByteArray>(capacity = 512)
+  private val selectorTasks = ConcurrentLinkedQueue<() -> Unit>()
 
   @Volatile private var activeSettings: ZapretSettings = ZapretSettings()
   @Volatile private var activeStrategy: StrategyEntity? = null
   @Volatile private var matcher: FilterRuleMatcher = FilterRuleMatcher(emptyList())
+
+  private val protectedSocketFactory =
+    object : SocketFactory() {
+      override fun createSocket(): Socket = Socket().also { protect(it) }
+
+      override fun createSocket(host: String?, port: Int): Socket =
+        Socket(host, port).also { protect(it) }
+
+      override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int): Socket =
+        Socket(host, port, localHost, localPort).also { protect(it) }
+
+      override fun createSocket(host: InetAddress?, port: Int): Socket =
+        Socket(host, port).also { protect(it) }
+
+      override fun createSocket(
+        address: InetAddress?,
+        port: Int,
+        localAddress: InetAddress?,
+        localPort: Int,
+      ): Socket = Socket(address, port, localAddress, localPort).also { protect(it) }
+    }
+
+  private val dohClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+      .socketFactory(protectedSocketFactory)
+      .connectTimeout(4, TimeUnit.SECONDS)
+      .readTimeout(4, TimeUnit.SECONDS)
+      .build()
+  }
 
   private data class FlowKey(
     val protocol: Int,
@@ -120,6 +158,7 @@ class ZapretVpnService : VpnService() {
     var clientNextSeq: Long,
     var serverSeq: Long,
     var firstOutboundProcessed: Boolean = false,
+    var isYoutubeWsFlow: Boolean = false,
     var clientFinReceived: Boolean = false,
     var serverEofSent: Boolean = false,
     val writeQueue: ArrayDeque<ScheduledWrite> = ArrayDeque(),
@@ -157,8 +196,8 @@ class ZapretVpnService : VpnService() {
           loadConfiguration()
           TunnelRuntimeState.log(
             LogLevel.INFO,
-            "CONFIG",
-            "Применена стратегия: ${activeStrategy?.name ?: "ALT11"} (${activeSettings.ipsetMode.title})",
+            "WINWS2",
+            "Обновлена конфигурация: ${activeStrategy?.name ?: "ALT11"} | IPSet: ${activeSettings.ipsetMode.title}",
           )
         }
         return START_STICKY
@@ -208,17 +247,14 @@ class ZapretVpnService : VpnService() {
           loadConfiguration()
           val builder =
             Builder()
-              .setSession("Zapret v1.10.4")
+              .setSession("Zapret 2.0.0")
               .setMtu(MTU)
               .addAddress("10.10.0.2", 32)
               .addRoute("0.0.0.0", 0)
               .addDnsServer(activeSettings.dnsProvider.ip)
 
-          try {
-            builder.addDisallowedApplication(packageName)
-          } catch (_: PackageManager.NameNotFoundException) {
-          }
-
+          // NOTE: Do NOT exclude our own packageName because all ZapretVpnService sockets
+          // call protect(), allowing in-app Diagnostics to test through the active DPI tunnel.
           if (activeSettings.gameFilterEnabled) {
             for (pkg in activeSettings.excludedApps) {
               try {
@@ -240,10 +276,10 @@ class ZapretVpnService : VpnService() {
           TunnelRuntimeState.updateState(TunnelState.CONNECTED, stratName)
           TunnelRuntimeState.log(
             LogLevel.INFO,
-            "WINWS",
-            "Туннель запущен | Стратегия: $stratName | IPSet: ${activeSettings.ipsetMode.title} | DNS: ${activeSettings.dnsProvider.ip}",
+            "WINWS2",
+            "Туннель v2.0.0 активен | $stratName | DoH=${activeSettings.dohEnabled} | YT-WS=${activeSettings.youtubeWsMode}",
           )
-          updateNotification("Активна стратегия: $stratName")
+          updateNotification("v2.0.0 • $stratName")
 
           val selector = Selector.open()
           nioSelector = selector
@@ -281,6 +317,7 @@ class ZapretVpnService : VpnService() {
   }
 
   private fun closeAllResources() {
+    selectorTasks.clear()
     try {
       nioSelector?.close()
     } catch (_: Exception) {
@@ -305,6 +342,11 @@ class ZapretVpnService : VpnService() {
     } catch (_: Exception) {
     }
     tunInterface = null
+  }
+
+  private fun postToSelector(selector: Selector, task: () -> Unit) {
+    selectorTasks.add(task)
+    selector.wakeup()
   }
 
   private suspend fun runTunWriter(pfd: ParcelFileDescriptor) {
@@ -367,29 +409,92 @@ class ZapretVpnService : VpnService() {
     val payload = packet.copyOfRange(payloadOffset, totalLen)
 
     val settings = activeSettings
-    if (settings.blockQuicUdp && dstPort == 443) {
-      TunnelRuntimeState.log(LogLevel.DESYNC, "QUIC", "UDP/443 заблокирован -> принудительный переход на TCP/TLS")
+
+    // Intercept DNS UDP/53 via DoH (anti-DNS-poisoning in zapret2)
+    if (dstPort == 53 && settings.dohEnabled) {
+      scope.launch {
+        val dnsReply = resolveViaDoh(payload, settings.dnsProvider.ip)
+        if (dnsReply != null) {
+          TunnelRuntimeState.recordDohQuery()
+          val pkt =
+            IpPacketUtils.buildIpv4UdpPacket(
+              srcIp = dstIp,
+              dstIp = srcIp,
+              srcPort = dstPort,
+              dstPort = srcPort,
+              payload = dnsReply,
+              ipId = ipIdCounter.getAndIncrement() and 0xFFFF,
+            )
+          enqueueTunPacket(pkt)
+        } else {
+          forwardRawUdp(srcIp, dstIp, srcIpInt, dstIpInt, srcPort, dstPort, payload, selector)
+        }
+      }
       return
     }
 
+    if (settings.blockQuicUdp && dstPort == 443) {
+      TunnelRuntimeState.log(LogLevel.DESYNC, "QUIC", "UDP/443 сброшен -> переход на TCP/TLS")
+      return
+    }
+
+    forwardRawUdp(srcIp, dstIp, srcIpInt, dstIpInt, srcPort, dstPort, payload, selector)
+  }
+
+  private fun resolveViaDoh(dnsQuery: ByteArray, dnsIp: String): ByteArray? {
+    return try {
+      val mediaType = "application/dns-message".toMediaType()
+      val request =
+        Request.Builder()
+          .url("https://$dnsIp/dns-query")
+          .header("Accept", "application/dns-message")
+          .post(dnsQuery.toRequestBody(mediaType))
+          .build()
+      dohClient.newCall(request).execute().use { resp ->
+        if (resp.isSuccessful) resp.body?.bytes() else null
+      }
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  private fun forwardRawUdp(
+    srcIp: ByteArray,
+    dstIp: ByteArray,
+    srcIpInt: Int,
+    dstIpInt: Int,
+    srcPort: Int,
+    dstPort: Int,
+    payload: ByteArray,
+    selector: Selector,
+  ) {
     val key = FlowKey(IpPacketUtils.PROTO_UDP, srcIpInt, srcPort, dstIpInt, dstPort)
+    var createdNew = false
     val session =
       udpSessions.getOrPut(key) {
+        createdNew = true
         val ch = DatagramChannel.open()
         protect(ch.socket())
         ch.configureBlocking(false)
         ch.connect(InetSocketAddress(InetAddress.getByAddress(dstIp), dstPort))
-        val created = UdpSession(key, srcIp, dstIp, ch)
-        ch.register(selector, SelectionKey.OP_READ, created)
-        selector.wakeup()
-        created
+        UdpSession(key, srcIp, dstIp, ch)
       }
+    if (createdNew) {
+      postToSelector(selector) {
+        if (session.channel.isOpen) {
+          try {
+            session.channel.register(selector, SelectionKey.OP_READ, session)
+          } catch (_: Exception) {
+          }
+        }
+      }
+    }
     session.lastActivityMs = System.currentTimeMillis()
 
     try {
-      // QUIC Initial / Discord UDP Desync
-      val isQuicInitial = dstPort == 443 && payload.size >= 1200 && (payload[0].toInt() and 0x80) != 0
+      val settings = activeSettings
       val strategy = activeStrategy
+      val isQuicInitial = dstPort == 443 && payload.size >= 1200 && (payload[0].toInt() and 0x80) != 0
       if (
         isQuicInitial &&
           settings.quicDesyncEnabled &&
@@ -400,7 +505,7 @@ class ZapretVpnService : VpnService() {
         repeat(repeats) {
           val fakeQuic = ByteArray(64)
           Random.nextBytes(fakeQuic)
-          fakeQuic[0] = 0xC0.toByte() // QUIC long header marker
+          fakeQuic[0] = 0xC0.toByte()
           session.channel.write(ByteBuffer.wrap(fakeQuic))
         }
         TunnelRuntimeState.recordDesync(
@@ -411,7 +516,7 @@ class ZapretVpnService : VpnService() {
         TunnelRuntimeState.log(
           LogLevel.DESYNC,
           "QUIC",
-          "Отправлено $repeats фейк-пакетов перед QUIC Initial -> ${IpPacketUtils.formatIp(dstIp)}:443",
+          "Фейк x$repeats -> ${IpPacketUtils.formatIp(dstIp)}:443",
         )
       }
       session.channel.write(ByteBuffer.wrap(payload))
@@ -474,12 +579,20 @@ class ZapretVpnService : VpnService() {
             serverSeq = initialServerSeq,
           )
         tcpSessions[key] = session
-        val connectedImmediately = ch.connect(InetSocketAddress(InetAddress.getByAddress(dstIp), dstPort))
-        if (connectedImmediately) {
-          onTcpConnected(session, selector)
-        } else {
-          ch.register(selector, SelectionKey.OP_CONNECT, session)
-          selector.wakeup()
+        postToSelector(selector) {
+          if (ch.isOpen) {
+            try {
+              val connected =
+                ch.connect(InetSocketAddress(InetAddress.getByAddress(dstIp), dstPort))
+              if (connected) {
+                onTcpConnected(session, selector)
+              } else {
+                ch.register(selector, SelectionKey.OP_CONNECT, session)
+              }
+            } catch (_: Exception) {
+              closeTcpWithReset(session)
+            }
+          }
         }
       } catch (_: Exception) {
         sendTcpPacket(
@@ -501,6 +614,7 @@ class ZapretVpnService : VpnService() {
     if (payload.isNotEmpty() && session.state == TcpState.ESTABLISHED) {
       if (seq == session.clientNextSeq) {
         session.clientNextSeq = (session.clientNextSeq + payload.size) and 0xFFFFFFFFL
+        val win = if (session.isYoutubeWsFlow) 8192 else 65535
         sendTcpPacket(
           srcIp = session.serverIp,
           dstIp = session.clientIp,
@@ -509,10 +623,10 @@ class ZapretVpnService : VpnService() {
           seq = session.serverSeq,
           ack = session.clientNextSeq,
           flags = IpPacketUtils.TCP_ACK,
+          window = win,
         )
         enqueueOutboundTcpPayload(session, payload, selector)
       } else {
-        // Duplicate/retransmitted segment: re-ACK expected sequence
         sendTcpPacket(
           srcIp = session.serverIp,
           dstIp = session.clientIp,
@@ -537,11 +651,13 @@ class ZapretVpnService : VpnService() {
         ack = session.clientNextSeq,
         flags = IpPacketUtils.TCP_ACK,
       )
-      try {
-        if (session.writeQueue.isEmpty()) {
-          session.channel.shutdownOutput()
+      postToSelector(selector) {
+        try {
+          if (session.writeQueue.isEmpty() && session.channel.isOpen) {
+            session.channel.shutdownOutput()
+          }
+        } catch (_: Exception) {
         }
-      } catch (_: Exception) {
       }
     }
   }
@@ -558,6 +674,13 @@ class ZapretVpnService : VpnService() {
       if (strategy != null) {
         val sni = TlsSniExtractor.extractSni(payload)
         if (sni != null) {
+          if (settings.youtubeWsMode && matcher.isGoogleVideoHost(sni.hostname)) {
+            session.isYoutubeWsFlow = true
+            try {
+              session.channel.socket().receiveBufferSize = 8192
+            } catch (_: Exception) {
+            }
+          }
           val match =
             matcher.shouldDesync(
               host = sni.hostname,
@@ -569,22 +692,25 @@ class ZapretVpnService : VpnService() {
           if (match) {
             val plan = DpiDesyncEngine.planTlsDesync(payload, sni, strategy)
             val now = System.currentTimeMillis()
-            plan.segments.forEachIndexed { index, chunk ->
-              session.writeQueue.addLast(
-                ScheduledWrite(
-                  data = chunk,
-                  sendAtMs = now + index * plan.delayBetweenMs,
-                  sendUrgentBefore = plan.sendOobUrgent && index == 1,
+            val wsSuffix = if (session.isYoutubeWsFlow) "+wssize" else ""
+            postToSelector(selector) {
+              plan.segments.forEachIndexed { index, chunk ->
+                session.writeQueue.addLast(
+                  ScheduledWrite(
+                    data = chunk,
+                    sendAtMs = now + index * plan.delayBetweenMs,
+                    sendUrgentBefore = plan.sendOobUrgent && index == 1,
+                  )
                 )
-              )
+              }
+              updateInterestOps(session, selector, addWrite = true)
             }
-            TunnelRuntimeState.recordDesync(sni.hostname, plan.techniqueLabel, isQuic = false)
+            TunnelRuntimeState.recordDesync(sni.hostname, "${plan.techniqueLabel}$wsSuffix", isQuic = false)
             TunnelRuntimeState.log(
               LogLevel.DESYNC,
               "TLS",
-              "${sni.hostname} -> ${plan.techniqueLabel} (${plan.segments.size} сегм.)",
+              "${sni.hostname} -> ${plan.techniqueLabel}$wsSuffix (${plan.segments.size} сегм.)",
             )
-            updateInterestOps(session, selector, addWrite = true)
             return
           }
         } else if (HttpHostInspector.isHttpRequest(payload)) {
@@ -600,22 +726,26 @@ class ZapretVpnService : VpnService() {
           if (match) {
             val plan = DpiDesyncEngine.planHttpDesync(payload, strategy)
             val now = System.currentTimeMillis()
-            plan.segments.forEachIndexed { index, chunk ->
-              session.writeQueue.addLast(
-                ScheduledWrite(data = chunk, sendAtMs = now + index * plan.delayBetweenMs)
-              )
+            postToSelector(selector) {
+              plan.segments.forEachIndexed { index, chunk ->
+                session.writeQueue.addLast(
+                  ScheduledWrite(data = chunk, sendAtMs = now + index * plan.delayBetweenMs)
+                )
+              }
+              updateInterestOps(session, selector, addWrite = true)
             }
             TunnelRuntimeState.recordDesync(host ?: "HTTP:80", plan.techniqueLabel, isQuic = false)
             TunnelRuntimeState.log(LogLevel.DESYNC, "HTTP", "${host ?: "80"} -> ${plan.techniqueLabel}")
-            updateInterestOps(session, selector, addWrite = true)
             return
           }
         }
       }
     }
 
-    session.writeQueue.addLast(ScheduledWrite(payload, System.currentTimeMillis()))
-    updateInterestOps(session, selector, addWrite = true)
+    postToSelector(selector) {
+      session.writeQueue.addLast(ScheduledWrite(payload, System.currentTimeMillis()))
+      updateInterestOps(session, selector, addWrite = true)
+    }
   }
 
   private fun updateInterestOps(session: TcpSession, selector: Selector, addWrite: Boolean) {
@@ -625,7 +755,6 @@ class ZapretVpnService : VpnService() {
       if (addWrite) SelectionKey.OP_READ or SelectionKey.OP_WRITE else SelectionKey.OP_READ
     if (key.interestOps() != targetOps) {
       key.interestOps(targetOps)
-      selector.wakeup()
     }
   }
 
@@ -650,8 +779,30 @@ class ZapretVpnService : VpnService() {
 
     while (scope.isActive && selector.isOpen) {
       try {
-        val hasDelayed = tcpSessions.values.any { it.writeQueue.isNotEmpty() }
-        selector.select(if (hasDelayed) 2L else 25L)
+        while (true) {
+          val task = selectorTasks.poll() ?: break
+          task()
+        }
+
+        val now = System.currentTimeMillis()
+        var nextScheduledAt = Long.MAX_VALUE
+        for (session in tcpSessions.values) {
+          val first = session.writeQueue.firstOrNull()
+          if (first != null) {
+            if (first.sendAtMs <= now) {
+              updateInterestOps(session, selector, addWrite = true)
+              nextScheduledAt = now
+            } else if (first.sendAtMs < nextScheduledAt) {
+              nextScheduledAt = first.sendAtMs
+            }
+          }
+        }
+
+        val waitMs =
+          if (nextScheduledAt == Long.MAX_VALUE) 25L
+          else (nextScheduledAt - now).coerceIn(1L, 15L)
+
+        selector.select(waitMs)
 
         val keys = selector.selectedKeys().iterator()
         while (keys.hasNext()) {
@@ -729,6 +880,7 @@ class ZapretVpnService : VpnService() {
         val data = ByteArray(read)
         buf.flip()
         buf.get(data)
+        val win = if (session.isYoutubeWsFlow) 8192 else 65535
         sendTcpPacket(
           srcIp = session.serverIp,
           dstIp = session.clientIp,
@@ -737,6 +889,7 @@ class ZapretVpnService : VpnService() {
           seq = session.serverSeq,
           ack = session.clientNextSeq,
           flags = IpPacketUtils.TCP_PSH or IpPacketUtils.TCP_ACK,
+          window = win,
           payload = data,
         )
         session.serverSeq = (session.serverSeq + read) and 0xFFFFFFFFL
@@ -770,7 +923,9 @@ class ZapretVpnService : VpnService() {
       while (session.writeQueue.isNotEmpty()) {
         val next = session.writeQueue.first()
         if (next.sendAtMs > now) {
-          break
+          // Avoid busy-spinning OP_WRITE while waiting for segment delay
+          sk.interestOps(SelectionKey.OP_READ)
+          return
         }
         if (next.sendUrgentBefore) {
           try {
@@ -784,7 +939,7 @@ class ZapretVpnService : VpnService() {
           val remaining = next.data.copyOfRange(written, next.data.size)
           session.writeQueue.removeFirst()
           session.writeQueue.addFirst(ScheduledWrite(remaining, now))
-          break
+          return
         } else {
           session.writeQueue.removeFirst()
         }
@@ -825,6 +980,7 @@ class ZapretVpnService : VpnService() {
     seq: Long,
     ack: Long,
     flags: Int,
+    window: Int = 65535,
     payload: ByteArray = ByteArray(0),
   ) {
     val pkt =
@@ -836,6 +992,7 @@ class ZapretVpnService : VpnService() {
         seq = seq,
         ack = ack,
         flags = flags,
+        window = window,
         payload = payload,
         ipId = ipIdCounter.getAndIncrement() and 0xFFFF,
       )
@@ -907,7 +1064,7 @@ class ZapretVpnService : VpnService() {
   }
 
   private fun startForegroundNotification() {
-    val notification = buildNotification("Инициализация туннеля…")
+    val notification = buildNotification("Запуск ядра zapret2…")
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
       startForeground(
         NOTIFICATION_ID,

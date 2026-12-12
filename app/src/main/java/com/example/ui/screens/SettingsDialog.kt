@@ -28,6 +28,7 @@ import com.example.ui.ZapretUiState
 fun SettingsDialog(
   uiState: ZapretUiState,
   onSelectDns: (DnsProvider) -> Unit,
+  onToggleDoh: (Boolean) -> Unit,
   onToggleBlockQuic: (Boolean) -> Unit,
   onToggleTheme: () -> Unit,
   onDismiss: () -> Unit,
@@ -62,6 +63,31 @@ fun SettingsDialog(
               }
             }
           }
+        }
+
+        HorizontalDivider()
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(
+              text = stringResource(R.string.doh_label),
+              style = MaterialTheme.typography.labelLarge,
+            )
+            Text(
+              text = stringResource(R.string.doh_subtitle),
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Switch(
+            checked = uiState.settings.dohEnabled,
+            onCheckedChange = onToggleDoh,
+            modifier = Modifier.testTag("doh_switch"),
+          )
         }
 
         HorizontalDivider()
@@ -110,7 +136,7 @@ fun SettingsDialog(
         HorizontalDivider()
 
         Text(
-          text = "Ядро: Flowseal/zapret-discord-youtube v1.10.4 (Android VpnService port)",
+          text = "Ядро: Flowseal/zapret-discord-youtube v2.0.0 (zapret2 / winws2 Android port)",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

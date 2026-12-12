@@ -17,32 +17,26 @@ data class SniParseResult(
 object TlsSniExtractor {
   fun extractSni(data: ByteArray): SniParseResult? {
     if (data.size < 43) return null
-    // TLS Handshake record: contentType = 0x16, version = 0x03 0x00..0x04
     if ((data[0].toInt() and 0xFF) != 0x16) return null
     if ((data[1].toInt() and 0xFF) != 0x03) return null
-    // Handshake type 0x01 = ClientHello
     if ((data[5].toInt() and 0xFF) != 0x01) return null
 
-    var pos = 5 + 4 // skip record header(5) + handshake header(4)
+    var pos = 5 + 4
     if (pos + 34 > data.size) return null
-    pos += 2 + 32 // client version(2) + random(32)
+    pos += 2 + 32
 
-    // Session ID
     if (pos + 1 > data.size) return null
     val sessionIdLen = data[pos].toInt() and 0xFF
     pos += 1 + sessionIdLen
 
-    // Cipher suites
     if (pos + 2 > data.size) return null
     val cipherLen = ((data[pos].toInt() and 0xFF) shl 8) or (data[pos + 1].toInt() and 0xFF)
     pos += 2 + cipherLen
 
-    // Compression methods
     if (pos + 1 > data.size) return null
     val compLen = data[pos].toInt() and 0xFF
     pos += 1 + compLen
 
-    // Extensions total length
     if (pos + 2 > data.size) return null
     val extTotalLen = ((data[pos].toInt() and 0xFF) shl 8) or (data[pos + 1].toInt() and 0xFF)
     pos += 2
@@ -55,8 +49,7 @@ object TlsSniExtractor {
       if (pos + extLen > extEnd) break
 
       if (extType == 0x0000 && extLen >= 5) {
-        // Server Name Indication extension
-        var sniPos = pos + 2 // skip server_name_list length
+        var sniPos = pos + 2
         while (sniPos + 3 <= pos + extLen) {
           val nameType = data[sniPos].toInt() and 0xFF
           val nameLen = ((data[sniPos + 1].toInt() and 0xFF) shl 8) or (data[sniPos + 2].toInt() and 0xFF)
@@ -178,8 +171,7 @@ object DpiDesyncEngine {
       } else {
         listOf(transformed)
       }
-    val label =
-      if (strategy.httpHostCase) "http-split+hostcase" else "http-split"
+    val label = if (strategy.httpHostCase) "http-split+hostcase" else "http-split"
     return DesyncPlan(
       segments = segments,
       delayBetweenMs = strategy.splitDelayMs.coerceIn(0, 10).toLong(),
@@ -188,10 +180,6 @@ object DpiDesyncEngine {
     )
   }
 
-  /**
-   * Splits a single TLS Handshake record into multiple valid TLS Plaintext records
-   * (preserving version bytes), targeting the middle of the SNI hostname if available.
-   */
   fun splitIntoMultipleTlsRecords(
     record: ByteArray,
     sni: SniParseResult?,
@@ -204,14 +192,15 @@ object DpiDesyncEngine {
     val verMajor = record[1]
     val verMinor = record[2]
     val body = record.copyOfRange(5, 5 + recLen)
-    val trailing = if (5 + recLen < record.size) record.copyOfRange(5 + recLen, record.size) else ByteArray(0)
+    val trailing =
+      if (5 + recLen < record.size) record.copyOfRange(5 + recLen, record.size) else ByteArray(0)
 
     val splitOffsets = sortedSetOf<Int>()
     if (sni != null) {
+      val sniBodyStart = (sni.sniStartOffset - 5).coerceIn(2, body.size - 2)
       val sniBodyMid = ((sni.sniStartOffset + sni.sniEndOffset) / 2) - 5
-      if (sniBodyMid in 2 until body.size - 1) {
-        splitOffsets.add(sniBodyMid)
-      }
+      if (sniBodyStart in 2 until body.size - 1) splitOffsets.add(sniBodyStart)
+      if (sniBodyMid in 2 until body.size - 1) splitOffsets.add(sniBodyMid)
     }
     var step = 1
     while (splitOffsets.size < chunks - 1 && step < chunks) {
@@ -266,6 +255,7 @@ object DpiDesyncEngine {
     val pts = sortedSetOf<Int>()
     val p1 = strategy.splitPos.coerceIn(1, totalLen - 2)
     pts.add(p1)
+    if (totalLen > 6 && p1 < 5) pts.add(5)
 
     when (strategy.desyncMethod) {
       DesyncMethod.MULTISPLIT,
@@ -313,6 +303,7 @@ class FilterRuleMatcher(rules: List<FilterRuleEntity>) {
   private data class CidrBlock(val network: Int, val mask: Int)
 
   private val generalDomains: List<String>
+  private val googleDomains: List<String>
   private val excludeDomains: List<String>
   private val ipsetAll: List<CidrBlock>
   private val ipsetExclude: List<CidrBlock>
@@ -321,14 +312,27 @@ class FilterRuleMatcher(rules: List<FilterRuleEntity>) {
     val enabled = rules.filter { it.enabled }
     generalDomains =
       enabled
-        .filter { it.category == ListCategory.GENERAL || it.category == ListCategory.GOOGLE }
+        .filter {
+          it.category == ListCategory.GENERAL ||
+            it.category == ListCategory.GOOGLE ||
+            it.category == ListCategory.GENERAL_USER
+        }
         .map { it.pattern.lowercase().trim() }
+    googleDomains =
+      enabled.filter { it.category == ListCategory.GOOGLE }.map { it.pattern.lowercase().trim() }
     excludeDomains =
-      enabled.filter { it.category == ListCategory.EXCLUDE }.map { it.pattern.lowercase().trim() }
+      enabled
+        .filter { it.category == ListCategory.EXCLUDE || it.category == ListCategory.EXCLUDE_USER }
+        .map { it.pattern.lowercase().trim() }
     ipsetAll =
       enabled.filter { it.category == ListCategory.IPSET_ALL }.mapNotNull { parseCidr(it.pattern) }
     ipsetExclude =
       enabled.filter { it.category == ListCategory.IPSET_EXCLUDE }.mapNotNull { parseCidr(it.pattern) }
+  }
+
+  fun isGoogleVideoHost(host: String?): Boolean {
+    val clean = host?.lowercase()?.trim() ?: return false
+    return googleDomains.any { matchesDomain(clean, it) }
   }
 
   fun shouldDesync(
@@ -349,7 +353,6 @@ class FilterRuleMatcher(rules: List<FilterRuleEntity>) {
 
     if (ipsetMode == IpsetMode.ANY) return true
 
-    // IpsetMode.LOADED
     if (cleanHost != null && generalDomains.any { matchesDomain(cleanHost, it) }) return true
     if (ipsetAll.any { (dstIpInt and it.mask) == it.network }) return true
     return false

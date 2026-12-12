@@ -142,18 +142,24 @@ fun ListsScreen(
 
     when (selectedTab) {
       0 -> {
-        val domainCategories = listOf(ListCategory.GENERAL, ListCategory.GOOGLE, ListCategory.EXCLUDE)
+        val domainCategories =
+          listOf(
+            ListCategory.GENERAL,
+            ListCategory.GOOGLE,
+            ListCategory.GENERAL_USER,
+            ListCategory.EXCLUDE,
+            ListCategory.EXCLUDE_USER,
+          )
         item {
-          Row(
+          androidx.compose.foundation.lazy.LazyRow(
             modifier = Modifier.fillMaxWidth().widthIn(max = 640.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            domainCategories.forEach { cat ->
+            items(domainCategories) { cat ->
               FilterChip(
                 selected = selectedDomainCat == cat,
                 onClick = { selectedDomainCat = cat },
                 label = { Text(cat.fileName.removeSuffix(".txt"), maxLines = 1) },
-                modifier = Modifier.weight(1f),
               )
             }
           }

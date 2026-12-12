@@ -6,16 +6,16 @@ import androidx.room.PrimaryKey
 enum class DesyncMethod(val cliName: String, val displayName: String) {
   MULTISPLIT("multisplit", "Multisplit (TCP + SNI)"),
   SPLIT("split", "Split (TCP Segment)"),
-  DISORDER("disorder", "Disorder / Out-of-Order"),
+  DISORDER("multidisorder", "Multidisorder (zapret2)"),
   FAKE_TLS_SPLIT("fake,multisplit", "Fake TLS + Multisplit"),
   OOB("fake,oob", "Urgent OOB + Split"),
   TLS_REC_ONLY("tlsrec", "TLS Record Frag"),
 }
 
 enum class IpsetMode(val title: String, val subtitle: String) {
-  LOADED("Loaded", "Списки 1.10.4 (Discord, YouTube, Cloudflare)"),
+  LOADED("Loaded", "Списки 2.0.0 (Discord, YouTube, Cloudflare)"),
   ANY("Any", "Все TLS/HTTP соединения без фильтрации"),
-  NONE("None", "Отключить IPSet (только локальный DNS)"),
+  NONE("None", "Отключить IPSet (только DNS / DoH)"),
 }
 
 enum class DnsProvider(val label: String, val ip: String, val dohHost: String) {
@@ -26,11 +26,13 @@ enum class DnsProvider(val label: String, val ip: String, val dohHost: String) {
 }
 
 enum class ListCategory(val fileName: String, val description: String) {
-  GENERAL("list-general.txt", "Discord, YouTube, Cloudflare ECH, DNS, стриминг"),
-  GOOGLE("list-google.txt", "YouTube видеопоток, Google APIs, CDN"),
-  EXCLUDE("list-exclude.txt", "Исключения (локальные ресурсы, банки)"),
+  GENERAL("list-general.txt", "Discord, Cloudflare ECH, DNS, стриминг"),
+  GOOGLE("list-google.txt", "YouTube, googlevideo (WS Mode), Google APIs"),
+  GENERAL_USER("list-general-user.txt", "Пользовательские домены для обхода"),
+  EXCLUDE("list-exclude.txt", "Системные исключения (банки, локальные сайты)"),
+  EXCLUDE_USER("list-exclude-user.txt", "Пользовательские исключения"),
   IPSET_ALL("ipset-all.txt", "Целевые CIDR-диапазоны (Discord / Google / CF)"),
-  IPSET_EXCLUDE("ipset-exclude.txt", "Исключённые подсети (LAN / Loopback / локальные)"),
+  IPSET_EXCLUDE("ipset-exclude.txt", "Исключённые подсети (LAN / Loopback / CGNAT)"),
 }
 
 enum class TunnelState {
@@ -47,11 +49,12 @@ data class StrategyEntity(
   val isRecommended: Boolean = false,
   val isCustom: Boolean = false,
   val desyncMethod: DesyncMethod = DesyncMethod.FAKE_TLS_SPLIT,
-  val splitPos: Int = 2,
+  val splitPos: Int = 1,
   val tlsRecordSplit: Boolean = true,
-  val tlsRecordSplitChunks: Int = 3,
+  val tlsRecordSplitChunks: Int = 4,
   val quicRepeats: Int = 6,
-  val splitDelayMs: Int = 2,
+  val fakeTtl: Int = 4,
+  val splitDelayMs: Int = 3,
   val useOob: Boolean = false,
   val httpHostCase: Boolean = true,
   val httpHostNoSpace: Boolean = false,
@@ -100,6 +103,7 @@ data class TunnelTelemetry(
   val activeFlows: Int = 0,
   val desyncedPackets: Long = 0L,
   val quicFakePackets: Long = 0L,
+  val dohQueries: Long = 0L,
   val recentSniHits: List<SniHit> = emptyList(),
 )
 
@@ -137,7 +141,9 @@ data class ZapretSettings(
   val selectedStrategyId: String = "alt11",
   val ipsetMode: IpsetMode = IpsetMode.LOADED,
   val gameFilterEnabled: Boolean = true,
+  val youtubeWsMode: Boolean = true,
   val quicDesyncEnabled: Boolean = true,
+  val dohEnabled: Boolean = true,
   val blockQuicUdp: Boolean = false,
   val dnsProvider: DnsProvider = DnsProvider.CLOUDFLARE,
   val excludedApps: Set<String> = emptySet(),
